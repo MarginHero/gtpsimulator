@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GTP Simulator — Corporate IT Multiplayer Board Game</title>
+  <!-- PeerJS CDN untuk P2P Multiplayer Zero-Backend -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a; --panel: #1e293b; --panel-light: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --success: #22c55e; --warning: #f59e0b; --danger: #ef4444;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; }
+    header { background: #020617; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; }
+    header h1 { font-size: 1.05rem; color: var(--accent); letter-spacing: 0.5px; }
+    .badge { background: var(--panel-light); padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
+
+    /* Lobby & Setup */
+    .container { max-width: 1200px; width: 100%; margin: 0 auto; padding: 12px; flex: 1; }
+    .card { background: var(--panel); border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 820px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    input, select, button {
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569;
+      background: #0f172a; color: var(--text); font-size: 0.9rem; margin-top: 6px;
+    }
+    button { background: var(--accent); color: #020617; font-weight: 700; border: none; cursor: pointer; transition: 0.15s; }
+    button:hover:not(:disabled) { filter: brightness(1.1); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.btn-success { background: var(--success); color: #020617; }
+    button.btn-warning { background: var(--warning); color: #020617; }
+    button.btn-danger { background: var(--danger); color: #fff; }
+    button.btn-secondary { background: var(--panel-light); color: var(--text); }
+    button.btn-sm { padding: 6px 10px; font-size: 0.8rem; width: auto; margin-top: 0; }
+
+    /* Game Layout */
+    .game-layout { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; }
+    @media (max-width: 960px) { .game-layout { grid-template-columns: 1fr; } }
+
+    /* 11x11 Monopoly Board Grid */
+    .board-wrapper { overflow-x: auto; }
+    .board {
+      display: grid; grid-template-columns: repeat(11, minmax(56px, 1fr));
+      grid-template-rows: repeat(11, minmax(56px, 1fr));
+      gap: 2px; background: #020617; padding: 4px; border-radius: 10px; border: 2px solid #475569;
+      aspect-ratio: 1 / 1; min-width: 630px;
+    }
+    .tile {
+      background: #1e293b; border-radius: 4px; padding: 3px; font-size: 0.62rem;
+      display: flex; flex-direction: column; justify-content: space-between; position: relative;
+      cursor: pointer; border: 1px solid #334155; overflow: hidden;
+    }
+    .tile:hover { border-color: var(--accent); }
+    .tile-color { height: 7px; width: 100%; border-radius: 2px; margin-bottom: 2px; }
+    .tile-name { font-weight: 600; line-height: 1.1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .tile-price { color: var(--muted); font-size: 0.58rem; }
+    .tile-meta { display: flex; justify-content: space-between; align-items: center; font-size: 0.6rem; font-weight: 700; }
+    .pawns { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 2px; }
+    .pawn { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid #fff; }
+    .board-center {
+      grid-column: 2 / 11; grid-row: 2 / 11; background: #0f172a; border-radius: 8px;
+      padding: 14px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+
+    /* Logs & Player Cards */
+    .log-box {
+      background: #020617; border: 1px solid #334155; border-radius: 8px; padding: 10px;
+      height: 190px; overflow-y: auto; font-size: 0.8rem; line-height: 1.45;
+    }
+    .log-box div { margin-bottom: 4px; border-bottom: 1px dashed #1e293b; padding-bottom: 3px; }
+    .player-pill {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 10px; border-radius: 8px; background: #0f172a; margin-bottom: 6px;
+      border-left: 4px solid transparent;
+    }
+    .player-pill.active { background: #172554; border-color: var(--accent); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal { background: var(--panel); border: 1px solid #475569; border-radius: 12px; max-width: 460px; width: 100%; padding: 18px; }
+    .modal h3 { margin-bottom: 8px; color: var(--accent); }
+    .action-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .action-row button { flex: 1; min-width: 120px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🏢 GTP SIMULATOR <span style="font-weight:400;font-size:0.8rem;color:#94a3b8;">| P2P Multiplayer</span></h1>
+  <div id="topStatus" class="badge">Offline / Lobby</div>
+</header>
+
+<div class="container">
+  <!-- VIEW 1: LOBBY P2P -->
+  <div id="lobbyView">
+    <div class="grid-2">
+      <div class="card">
+        <h3>1. Identitas & Koneksi Room</h3>
+        <label style="font-size:0.8rem;color:var(--muted);">Nama Pemain</label>
+        <input type="text" id="playerNameInput" placeholder="Contoh: Budi / Andi" maxlength="16" />
+
+        <label style="font-size:0.8rem;color:var(--muted);display:block;margin-top:10px;">Pilih Profesi Eksklusif</label>
+        <select id="roleSelect"></select>
+        <p id="roleDesc" style="font-size:0.78rem;color:var(--muted);margin-top:6px;line-height:1.35;"></p>
+
+        <div style="margin-top:14px;border-top:1px solid #334155;padding-top:12px;">
+          <button id="btnCreateRoom" class="btn-success">Buat Room Baru (Jadi Host)</button>
+          <div style="text-align:center;margin:8px 0;font-size:0.8rem;color:var(--muted);">— ATAU GABUNG ROOM TEMAN —</div>
+          <input type="text" id="roomCodeInput" placeholder="Masukkan Room Code (Contoh: GTP-4821)" />
+          <button id="btnJoinRoom" style="margin-top:8px;">Gabung ke Room</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>2. Ruang Tunggu Pemain</h3>
+        <div id="roomInfoBox" style="display:none;background:#0f172a;padding:10px;border-radius:8px;margin-bottom:10px;">
+          <div style="font-size:0.8rem;color:var(--muted);">Bagikan Room Code ini ke HP teman:</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
+            <strong id="displayRoomCode" style="font-size:1.25rem;color:var(--warning);letter-spacing:1px;">-</strong>
+            <button class="btn-sm btn-secondary" onclick="copyRoomCode()">Salin Kode</button>
+          </div>
+        </div>
+
+        <div id="hostSettings" style="display:none;margin-bottom:12px;">
+          <label style="font-size:0.8rem;color:var(--muted);">Target Durasi Tahun Fiskal (1 Putaran = 1 Bulan)</label>
+          <select id="targetMonthsSelect">
+            <option value="6">Sprint Pendek — 6 Bulan (± 30 Menit)</option>
+            <option value="12" selected>1 Tahun Fiskal — 12 Bulan (Standar)</option>
+            <option value="999">Mode Marathon — Sampai Bangkrut</option>
+          </select>
+        </div>
+
+        <div id="lobbyPlayersList" style="font-size:0.85rem;color:var(--muted);">Belum terhubung ke room...</div>
+        <button id="btnStartGame" class="btn-warning" style="display:none;margin-top:14px;">Mulai Permainan Sekarang</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 2: PAPAN PERMAINAN UTAMA -->
+  <div id="gameView" style="display:none;">
+    <div class="game-layout">
+      <!-- KIRI: PAPAN 40 PETAK -->
+      <div class="board-wrapper">
+        <div id="boardGrid" class="board">
+          <div class="board-center">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="badge" id="monthBadge">Bulan 1 / 12</span>
+                <span class="badge" id="globalEffectBadge" style="background:#7c2d12;color:#fed7aa;display:none;"></span>
+              </div>
+              <h2 style="font-size:1.05rem;margin-top:8px;color:var(--accent);">Log Aktivitas & Audit Pak Boss M</h2>
+            </div>
+            <div id="gameLogs" class="log-box"></div>
+            <div style="font-size:0.72rem;color:var(--muted);">
+              Klik petak mana saja untuk melihat detail harga, sewa SDLC, cicilan, atau melakukan upgrade.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- KANAN: KONTROL PEMAIN & STATUS -->
+      <div>
+        <!-- PANEL GILIRAN & AKSI -->
+        <div class="card" id="turnControlCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h3 id="turnTitle">Giliran: -</h3>
+            <span id="diceResultBadge" class="badge" style="font-size:0.9rem;">🎲 -</span>
+          </div>
+          <p id="turnHint" style="font-size:0.82rem;color:var(--muted);margin-top:4px;"></p>
+
+          <!-- Pending Approval Over Kredit -->
+          <div id="approvalBanner" style="display:none;background:#451a03;border:1px solid var(--warning);padding:10px;border-radius:8px;margin-top:10px;">
+            <div id="approvalText" style="font-size:0.82rem;margin-bottom:8px;"></div>
+            <div class="action-row" style="margin-top:0;">
+              <button class="btn-success btn-sm" onclick="sendAction('RESPOND_OVER_CREDIT', { approve: true })">Setujui Over Kredit</button>
+              <button class="btn-danger btn-sm" onclick="sendAction('RESPOND_OVER_CREDIT', { approve: false })">Tolak</button>
+            </div>
+          </div>
+
+          <!-- Tombol Aksi Dinamis -->
+          <div id="actionButtons" class="action-row"></div>
+        </div>
+
+        <!-- STATUS SAYA (LOCAL PLAYER) -->
+        <div class="card" id="myStatusCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h3 id="myNameRole">Kartu Profesimu</h3>
+            <span id="myCareerBadge" class="badge" style="background:var(--purple);">Freelance</span>
+          </div>
+          <div class="grid-2" style="margin-top:8px;font-size:0.85rem;">
+            <div>💰 Kas Tunai: <strong id="myCash" style="color:var(--success);">Rp 75 Jt</strong></div>
+            <div>🏆 Token KPI: <strong id="myKpi">0 / 2</strong></div>
+            <div>⚠️ Pendingan Teknis: <strong id="myPendingan" style="color:var(--warning);">0 / 3</strong></div>
+            <div>⚡ Cooldown Skill: <strong id="myCooldown">Ready</strong></div>
+          </div>
+          <div id="myDebtsBox" style="font-size:0.78rem;color:#fca5a5;margin-top:6px;"></div>
+          <div class="action-row" style="margin-top:10px;">
+            <button id="btnUseSkill" class="btn-warning btn-sm" onclick="triggerActiveSkill()">Gunakan Active Skill</button>
+            <button id="btnRefactor" class="btn-secondary btn-sm" onclick="sendAction('REFACTOR_SELF')">Refactor Pendingan (Rp 5 Jt)</button>
+            <button id="btnUseBacking" class="btn-secondary btn-sm" style="display:none;" onclick="sendAction('USE_BACKING_CARD')">Pakai Kartu Bebas SP1</button>
+          </div>
+        </div>
+
+        <!-- DAFTAR SEMUA PEMAIN -->
+        <div class="card">
+          <h3 style="font-size:0.95rem;margin-bottom:8px;">Klasemen Karyawan GTP</h3>
+          <div id="playersList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL DETAIL PETAK / PILIHAN KEPUTUSAN -->
+<div id="modalBackdrop" class="modal-backdrop">
+  <div class="modal">
+    <h3 id="modalTitle">Detail</h3>
+    <div id="modalBody" style="font-size:0.85rem;line-height:1.45;color:#e2e8f0;"></div>
+    <div id="modalActions" class="action-row"></div>
+  </div>
+</div>
+
+<script>
+/* ============================================================================
+   1. MASTER DATA: PROFESI, KARIER, 40 PETAK, DAN 40 KARTU KEJADIAN
+   ============================================================================ */
+const ROLES = {
+  fullstack: {
+    name: "Senior Full Stack Dev", baseSalary: 14, color: "#3b82f6",
+    desc: "Passive (One-Man Army): Upgrade aset hingga UAT tanpa 1 set warna. Active: Lempar dadu 2x pilih salah satu (pilihan ke-2 +1 Pendingan Teknis)."
+  },
+  techlead: {
+    name: "Tech Lead", baseSalary: 15, color: "#8b5cf6",
+    desc: "Passive (Code Review): Biaya upgrade proyek -20%. Active: Hapus 1 Bug atau 1 Pendingan Teknis secara gratis."
+  },
+  support: {
+    name: "Support Engineer", baseSalary: 11, color: "#10b981",
+    desc: "Passive (Firefighter): Hotfix Bug diskon 50% (Rp 1,5 Jt) & kebal komplain tiket urgent. Active: Lempar 1 Bug ke aset lawan."
+  },
+  qa: {
+    name: "QA Lead", baseSalary: 12, color: "#f59e0b",
+    desc: "Passive (Bug Bounty): Mendarat di aset lawan ber-Bug gratis sewa + dapat Rp 3 Jt (Bug hilang). Active: Pasang 1 Bug di aset lawan."
+  },
+  pm: {
+    name: "Project Manager (PM)", baseSalary: 13, color: "#ec4899",
+    desc: "Passive (Client Negotiation): +Rp 2 Jt tiap mendarat di aset sendiri. Active: Tarik gaji tambahan Rp 5 Jt langsung dari Pak Boss M."
+  },
+  ba: {
+    name: "Business Analyst (BA)", baseSalary: 12, color: "#06b6d4",
+    desc: "Passive (Scope Control): Cashback 15% saat beli tunai aset baru & kebal revisi mendadak. Active: Diskon 50% sewa saat mendarat di aset lawan."
+  }
+};
+
+const CAREERS = [
+  { level: 1, name: "Freelance", mult: 0.5 },
+  { level: 2, name: "Kontrak (PKWT)", mult: 0.75 },
+  { level: 3, name: "Pegawai Tetap (PKWTT)", mult: 1.0 },
+  { level: 4, name: "Legend / Kepala Suku", mult: 1.0 }
+];
+
+const GROUP_COLORS = {
+  brown: "#78350f", lightblue: "#38bdf8", pink: "#f472b6", orange: "#fb923c",
+  red: "#ef4444", yellow: "#eab308", green: "#22c55e", darkblue: "#1d4ed8",
+  infra: "#64748b", util: "#14b8a6"
+};
+
+// 40 Petak Papan GTP Simulator
+const BOARD_TEMPLATE = [
+  { id: 0, type: "start", name: "START: Payroll & Review" },
+  { id: 1, type: "prop", group: "brown", name: "Maint. Web Compro", price: 6, upg: 4, rent: [0.5, 2, 6, 18] },
+  { id: 2, type: "ticket", name: "Ticket Operasional" },
+  { id: 3, type: "prop", group: "brown", name: "Landing Page Event", price: 6, upg: 4, rent: [0.5, 2, 6, 18] },
+  { id: 4, type: "tax", name: "Potongan BPJS & PPh21", amount: 5 },
+  { id: 5, type: "infra", group: "infra", name: "Server VPS Lokal", price: 15 },
+  { id: 6, type: "prop", group: "lightblue", name: "Bot Absensi Telegram", price: 10, upg: 4, rent: [1, 3, 9, 25] },
+  { id: 7, type: "memo", name: "Memo Pak Boss M" },
+  { id: 8, type: "prop", group: "lightblue", name: "Internal HRIS Tools", price: 10, upg: 4, rent: [1, 3, 9, 25] },
+  { id: 9, type: "prop", group: "lightblue", name: "Dashboard Monitoring", price: 12, upg: 4, rent: [1.5, 4, 11, 30] },
+  { id: 10, type: "eval", name: "Ruang Evaluasi / SP1" },
+  { id: 11, type: "prop", group: "pink", name: "Mobile App Koperasi", price: 14, upg: 7, rent: [1.5, 5, 14, 35] },
+  { id: 12, type: "util", group: "util", name: "Internet Dedicated", price: 12 },
+  { id: 13, type: "prop", group: "pink", name: "Inventory Gudang", price: 14, upg: 7, rent: [1.5, 5, 14, 35] },
+  { id: 14, type: "prop", group: "pink", name: "Booking Ruang Meeting", price: 16, upg: 7, rent: [2, 6, 16, 40] },
+  { id: 15, type: "infra", group: "infra", name: "Cloud AWS / GCP", price: 15 },
+  { id: 16, type: "prop", group: "orange", name: "POS Kasir Retail", price: 18, upg: 7, rent: [2, 7, 18, 45] },
+  { id: 17, type: "ticket", name: "Ticket Operasional" },
+  { id: 18, type: "prop", group: "orange", name: "Ticketing & Helpdesk", price: 18, upg: 7, rent: [2, 7, 18, 45] },
+  { id: 19, type: "prop", group: "orange", name: "CRM Sales & Marketing", price: 20, upg: 7, rent: [2.5, 8, 20, 50] },
+  { id: 20, type: "wfc", name: "WFC / Cuti Bersama" },
+  { id: 21, type: "prop", group: "red", name: "E-Commerce B2B", price: 22, upg: 10, rent: [2.5, 9, 24, 55] },
+  { id: 22, type: "memo", name: "Memo Pak Boss M" },
+  { id: 23, type: "prop", group: "red", name: "Payment Gateway", price: 22, upg: 10, rent: [2.5, 9, 24, 55] },
+  { id: 24, type: "prop", group: "red", name: "ERP Manufaktur", price: 24, upg: 10, rent: [3, 10, 26, 60] },
+  { id: 25, type: "infra", group: "infra", name: "CI/CD & Kubernetes", price: 15 },
+  { id: 26, type: "prop", group: "yellow", name: "Fleet & Logistic App", price: 26, upg: 10, rent: [3, 11, 28, 65] },
+  { id: 27, type: "prop", group: "yellow", name: "Mobile Banking", price: 26, upg: 10, rent: [3, 11, 28, 65] },
+  { id: 28, type: "util", group: "util", name: "AI Copilot & Cloud DB", price: 12 },
+  { id: 29, type: "prop", group: "yellow", name: "Remittance & Trade Fin", price: 28, upg: 10, rent: [3.5, 12, 30, 70] },
+  { id: 30, type: "gotoeval", name: "DROP TABLE DI PROD!" },
+  { id: 31, type: "prop", group: "green", name: "Switching Nasional", price: 30, upg: 14, rent: [4, 13, 34, 75] },
+  { id: 32, type: "prop", group: "green", name: "Smart City Pemerintah", price: 30, upg: 14, rent: [4, 13, 34, 75] },
+  { id: 33, type: "ticket", name: "Ticket Operasional" },
+  { id: 34, type: "prop", group: "green", name: "Core Banking Enterprise", price: 32, upg: 14, rent: [4.5, 14, 36, 80] },
+  { id: 35, type: "infra", group: "infra", name: "Data Center Tier-4", price: 15 },
+  { id: 36, type: "memo", name: "Memo Pak Boss M" },
+  { id: 37, type: "prop", group: "darkblue", name: "Proyek Strategis Nas.", price: 35, upg: 14, rent: [5, 16, 40, 90] },
+  { id: 38, type: "audit", name: "Audit Efisiensi Boss M" },
+  { id: 39, type: "prop", group: "darkblue", name: "Core Monopoli GTP", price: 40, upg: 14, rent: [6, 18, 45, 100] }
+];
+
+const MEMO_CARDS = [
+  { id: "kpi_up", title: "Kenaikan KPI Mendadak", text: "Performa melampaui target! +1 Token KPI." },
+  { id: "kpi_up", title: "Kenaikan KPI Mendadak", text: "Performa melampaui target! +1 Token KPI." },
+  { id: "reimburse", title: "Reimburse Perjalanan Cair", text: "Terima Rp 5 Jt dari Pak Boss M." },
+  { id: "reimburse", title: "Reimburse Perjalanan Cair", text: "Terima Rp 5 Jt dari Pak Boss M." },
+  { id: "sp1", title: "Dipanggil Pak Boss M", text: "Langsung masuk Ruang Evaluasi / SP1 (hangus 1 KPI jika punya)." },
+  { id: "sp1", title: "Dipanggil Pak Boss M", text: "Langsung masuk Ruang Evaluasi / SP1 (hangus 1 KPI jika punya)." },
+  { id: "req_change", title: "Request Perubahan Mendadak", text: "Pak Boss M ubah alur proyek! +1 Pendingan Teknis (BA kebal)." },
+  { id: "req_change", title: "Request Perubahan Mendadak", text: "Pak Boss M ubah alur proyek! +1 Pendingan Teknis (BA kebal)." },
+  { id: "no_po", title: "Belum Nerima PO dari Klien", text: "Semua pemain dilarang upgrade ke UAT/Prod selama 2 putaran!" },
+  { id: "no_po", title: "Belum Nerima PO dari Klien", text: "Semua pemain dilarang upgrade ke UAT/Prod selama 2 putaran!" },
+  { id: "backing", title: "Backing Orang Dalam", text: "Simpan kartu ini untuk bebas dari Ruang Evaluasi / SP1 kapan saja." },
+  { id: "backing", title: "Backing Orang Dalam", text: "Simpan kartu ini untuk bebas dari Ruang Evaluasi / SP1 kapan saja." },
+  { id: "goto_start", title: "Proyek Titipan Klien VIP", text: "Maju langsung ke petak START dan klaim Payroll!" },
+  { id: "goto_start", title: "Proyek Titipan Klien VIP", text: "Maju langsung ke petak START dan klaim Payroll!" },
+  { id: "meeting", title: "Meeting Mendadak Pak Boss M", text: "Gaji semua pemain ditahan saat lewat START sampai melewati Petak 20 (WFC)!" },
+  { id: "meeting", title: "Meeting Mendadak Pak Boss M", text: "Gaji semua pemain ditahan saat lewat START sampai melewati Petak 20 (WFC)!" },
+  { id: "promo", title: "Apresiasi Townhall Tahunan", text: "Langsung naik 1 Tingkat Karier! (Bonus Rp 8 Jt jika Legend)." },
+  { id: "demo", title: "Restrukturisasi & Demosi", text: "Turun 1 Tingkat Karier! (Legend & Freelance kebal)." },
+  { id: "thr", title: "THR & Bonus Akhir Tahun", text: "Terima Rp 10 Jt dari Pak Boss M!" },
+  { id: "grant", title: "Dana Hibah Inovasi", text: "Upgrade gratis 1 fase SDLC pada salah satu asetmu!" }
+];
+
+const TICKET_CARDS = [
+  { id: "bug_high", title: "Deploy Jumat Sore", text: "Pasang 1 Bug di proyekmu dengan nilai sewa tertinggi." },
+  { id: "bug_high", title: "Deploy Jumat Sore", text: "Pasang 1 Bug di proyekmu dengan nilai sewa tertinggi." },
+  { id: "bug_high", title: "Deploy Jumat Sore", text: "Pasang 1 Bug di proyekmu dengan nilai sewa tertinggi." },
+  { id: "hotfix", title: "Hotfix Berhasil!", text: "Hapus gratis 1 Bug atau 1 Pendingan Teknis milikmu." },
+  { id: "hotfix", title: "Hotfix Berhasil!", text: "Hapus gratis 1 Bug atau 1 Pendingan Teknis milikmu." },
+  { id: "hotfix", title: "Hotfix Berhasil!", text: "Hapus gratis 1 Bug atau 1 Pendingan Teknis milikmu." },
+  { id: "urgent", title: "Komplain Klien VIP", text: "Bayar denda SLA Rp 4 Jt (Support Engineer kebal)." },
+  { id: "urgent", title: "Komplain Klien VIP", text: "Bayar denda SLA Rp 4 Jt (Support Engineer kebal)." },
+  { id: "deadline", title: "Deadline Dimajukan Sepihak", text: "+1 Pendingan Teknis, tapi dapat lembur Rp 4 Jt." },
+  { id: "deadline", title: "Deadline Dimajukan Sepihak", text: "+1 Pendingan Teknis, tapi dapat lembur Rp 4 Jt." },
+  { id: "escalate", title: "Lempar Tiket Eskalasi", text: "Tempelkan 1 Bug ke aset lawan secara acak." },
+  { id: "escalate", title: "Lempar Tiket Eskalasi", text: "Tempelkan 1 Bug ke aset lawan secara acak." },
+  { id: "ddos", title: "Serangan DDoS & Traffic", text: "Bayar biaya cloud Rp 1,5 Jt per aset proyek yang kamu miliki." },
+  { id: "ddos", title: "Serangan DDoS & Traffic", text: "Bayar biaya cloud Rp 1,5 Jt per aset proyek yang kamu miliki." },
+  { id: "pentest", title: "Penetration Test Gagal", text: "Bayar Rp 3 Jt patching atau kena 1 Bug di proyekmu." },
+  { id: "pentest", title: "Penetration Test Gagal", text: "Bayar Rp 3 Jt patching atau kena 1 Bug di proyekmu." },
+  { id: "zerobug", title: "Zero-Bug Release!", text: "Terima bonus Rp 5 Jt + 1 Token KPI!" },
+  { id: "refactor_all", title: "Refactoring Codebase", text: "Hapus hingga 2 token Pendingan Teknis gratis!" },
+  { id: "warroom", title: "War Room Tengah Malam", text: "Semua pemain lain membayar Rp 2 Jt kepadamu!" },
+  { id: "rollback", title: "Rollback Database Darurat", text: "1 asetmu yang sudah di-upgrade turun 1 fase SDLC." }
+];
+
+/* ============================================================================
+   2. STATE & P2P NETWORKING (PEERJS)
+   ============================================================================ */
+let peer = null;
+let isHost = false;
+let hostConn = null;
+let clientConns = {};
+let myPeerId = null;
+
+let gameState = {
+  started: false,
+  ended: false,
+  roomCode: "",
+  targetMonths: 12,
+  currentMonth: 1,
+  turnIndex: 0,
+  turnPhase: "PRE_ROLL", // PRE_ROLL, POST_LAND, CHOOSE_DICE, AWAIT_APPROVAL
+  lastDice: [0, 0],
+  doublesCount: 0,
+  noPoTurnsLeft: 0,
+  meetingActive: false,
+  pendingOverCredit: null, // { buyerId, sellerId, tileId, offerAmount }
+  pendingDiceChoices: null,
+  players: [],
+  board: [],
+  logs: []
+};
+
+// Populate Role Selector
+const roleSelect = document.getElementById("roleSelect");
+Object.entries(ROLES).forEach(([k, v]) => {
+  const opt = document.createElement("option");
+  opt.value = k; opt.textContent = `${v.name} (Gaji Dasar: Rp ${v.baseSalary} Jt)`;
+  roleSelect.appendChild(opt);
+});
+roleSelect.addEventListener("change", () => {
+  document.getElementById("roleDesc").textContent = ROLES[roleSelect.value].desc;
+});
+document.getElementById("roleDesc").textContent = ROLES[roleSelect.value].desc;
+
+function addLog(msg) {
+  const time = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  gameState.logs.unshift(`[${time}] ${msg}`);
+  if (gameState.logs.length > 50) gameState.logs.pop();
+}
+
+function roundHalf(num) { return Math.round(num * 2) / 2; }
+
+function createPlayerObj(id, name, roleKey) {
+  return {
+    id, name, role: roleKey, careerLevel: 1,
+    cash: 75, kpi: 0, pendingan: 0, skillCooldown: 0,
+    pos: 0, inEval: false, evalTries: 0, skipTurn: false,
+    payrollHeld: false, backingCards: 0, bankrupt: false,
+    ious: [] // { toId, toName, amount }
+  };
+}
+
+// Host: Create Room
+document.getElementById("btnCreateRoom").onclick = () => {
+  const name = document.getElementById("playerNameInput").value.trim() || "Host";
+  const role = roleSelect.value;
+  const code = "GTP-" + Math.floor(1000 + Math.random() * 9000);
+
+  peer = new Peer(code);
+  peer.on("open", (id) => {
+    isHost = true;
+    myPeerId = id;
+    gameState.roomCode = id;
+    gameState.players = [createPlayerObj(id, name, role)];
+    document.getElementById("topStatus").textContent = `Host: ${id}`;
+    document.getElementById("roomInfoBox").style.display = "block";
+    document.getElementById("displayRoomCode").textContent = id;
+    document.getElementById("hostSettings").style.display = "block";
+    document.getElementById("btnStartGame").style.display = "block";
+    renderLobby();
+  });
+
+  peer.on("connection", (conn) => {
+    conn.on("data", (data) => handleClientMessage(conn, data));
+    conn.on("close", () => { delete clientConns[conn.peer]; });
+  });
+};
+
+// Client: Join Room
+document.getElementById("btnJoinRoom").onclick = () => {
+  const name = document.getElementById("playerNameInput").value.trim() || "Pemain";
+  const role = roleSelect.value;
+  const code = document.getElementById("roomCodeInput").value.trim().toUpperCase();
+  if (!code) return alert("Masukkan Room Code!");
+
+  peer = new Peer();
+  peer.on("open", (id) => {
+    myPeerId = id;
+    hostConn = peer.connect(code);
+    hostConn.on("open", () => {
+      document.getElementById("topStatus").textContent = `Terhubung: ${code}`;
+      document.getElementById("roomInfoBox").style.display = "block";
+      document.getElementById("displayRoomCode").textContent = code;
+      hostConn.send({ type: "JOIN", name, role });
+    });
+    hostConn.on("data", (msg) => {
+      if (msg.type === "STATE") {
+        gameState = msg.state;
+        if (gameState.started) renderGame();
+        else renderLobby();
+      } else if (msg.type === "ERROR") {
+        alert(msg.message);
+      }
+    });
+  });
+};
+
+function copyRoomCode() {
+  navigator.clipboard.writeText(gameState.roomCode);
+  alert("Room Code disalin: " + gameState.roomCode);
+}
+
+function broadcastState() {
+  if (!isHost) return;
+  Object.values(clientConns).forEach(c => c.send({ type: "STATE", state: gameState }));
+  if (gameState.started) renderGame();
+  else renderLobby();
+}
+
+function sendAction(action, payload = {}) {
+  if (isHost) {
+    processGameAction(myPeerId, action, payload);
+  } else if (hostConn) {
+    hostConn.send({ type: "ACTION", action, payload });
+  }
+}
+
+function handleClientMessage(conn, msg) {
+  if (msg.type === "JOIN") {
+    if (gameState.started) return conn.send({ type: "ERROR", message: "Game sudah dimulai!" });
+    if (gameState.players.length >= 6) return conn.send({ type: "ERROR", message: "Room penuh (maks 6 pemain)!" });
+    if (gameState.players.some(p => p.role === msg.role)) {
+      return conn.send({ type: "ERROR", message: "Profesi tersebut sudah dipilih pemain lain! Pilih profesi lain." });
+    }
+    clientConns[conn.peer] = conn;
+    gameState.players.push(createPlayerObj(conn.peer, msg.name, msg.role));
+    broadcastState();
+  } else if (msg.type === "ACTION") {
+    processGameAction(conn.peer, msg.action, msg.payload);
+  }
+}
+
+function renderLobby() {
+  const list = document.getElementById("lobbyPlayersList");
+  list.innerHTML = gameState.players.map((p, i) => `
+    <div class="player-pill">
+      <div><strong>${i + 1}. ${p.name}</strong> — <span style="color:${ROLES[p.role].color}">${ROLES[p.role].name}</span></div>
+      <span class="badge">${p.id === gameState.roomCode ? "HOST" : "READY"}</span>
+    </div>
+  `).join("");
+}
+
+/* ============================================================================
+   3. GAME ENGINE & RULE CALCULATIONS (HOST AUTHORITATIVE)
+   ============================================================================ */
+document.getElementById("btnStartGame").onclick = () => {
+  if (!isHost) return;
+  if (gameState.players.length < 2) return alert("Minimal 2 pemain untuk mulai!");
+  gameState.targetMonths = parseInt(document.getElementById("targetMonthsSelect").value);
+  gameState.board = BOARD_TEMPLATE.map(t => ({
+    ...t, ownerId: null, phase: 0, bugs: 0, credit: null
+  }));
+  gameState.started = true;
+  addLog(`Permainan dimulai! Target: ${gameState.targetMonths === 999 ? "Marathon" : gameState.targetMonths + " Bulan"}. Modal awal Rp 75 Jt.`);
+  broadcastState();
+};
+
+function getPlayer(id) { return gameState.players.find(p => p.id === id); }
+function activePlayer() { return gameState.players[gameState.turnIndex]; }
+
+function hasFullColorSet(playerId, group) {
+  const groupTiles = gameState.board.filter(t => t.group === group);
+  return groupTiles.length > 0 && groupTiles.every(t => t.ownerId === playerId);
+}
+
+function calculateTileRent(tile, diceSum = 7) {
+  if (!tile.ownerId) return 0;
+  if (tile.type === "infra") {
+    const count = gameState.board.filter(t => t.type === "infra" && t.ownerId === tile.ownerId).length;
+    return [0, 2.5, 5, 10, 20][count] || 2.5;
+  }
+  if (tile.type === "util") {
+    const count = gameState.board.filter(t => t.type === "util" && t.ownerId === tile.ownerId).length;
+    return roundHalf((count >= 2 ? 1.0 : 0.4) * diceSum);
+  }
+  if (tile.type === "prop") {
+    let baseRent = tile.rent[tile.phase];
+    if (tile.phase === 0 && hasFullColorSet(tile.ownerId, tile.group)) baseRent *= 2;
+    if (tile.bugs > 0) baseRent = roundHalf(baseRent * 0.5); // Bug memotong sewa 50%
+    return baseRent;
+  }
+  return 0;
+}
+
+function addKpi(player, amount) {
+  player.kpi += amount;
+  if (player.kpi >= 2 && player.careerLevel < 4) {
+    player.kpi -= 2;
+    player.careerLevel++;
+    addLog(`🎉 ${player.name} mengumpulkan 2 Token KPI dan PROMOSI menjadi ${CAREERS[player.careerLevel - 1].name}!`);
+  }
+}
+
+function sendToEvaluation(player) {
+  player.pos = 10;
+  player.inEval = true;
+  player.evalTries = 0;
+  player.doublesCount = 0;
+  if (player.kpi > 0) {
+    player.kpi--;
+    addLog(`🚨 ${player.name} masuk Ruang Evaluasi / SP1! 1 Token KPI hangus.`);
+  } else {
+    addLog(`🚨 ${player.name} masuk Ruang Evaluasi / SP1 Pak Boss M!`);
+  }
+}
+
+function triggerPayrollAndStartChecks(player, diceSum) {
+  if (player.skillCooldown > 0) player.skillCooldown--;
+
+  // 1. Hitung Gaji & Cek Meeting Mendadak
+  const career = CAREERS[player.careerLevel - 1];
+  const grossSalary = roundHalf(ROLES[player.role].baseSalary * career.mult);
+
+  if (gameState.meetingActive) {
+    player.payrollHeld = true;
+    addLog(`⏸️ Meeting Mendadak Pak Boss M! Gaji ${player.name} (Rp ${grossSalary} Jt) ditahan sampai melewati Petak 20 (WFC).`);
+  } else {
+    player.cash = roundHalf(player.cash + grossSalary);
+    addLog(`💵 Payroll cair! ${player.name} (${career.name}) menerima gaji Rp ${grossSalary} Jt.`);
+  }
+
+  // 2. Prioritas 1: Pelunasan Utang Sewa (Kasbon/IOU)
+  while (player.ious.length > 0 && player.cash > 0) {
+    const debt = player.ious[0];
+    const creditor = getPlayer(debt.toId);
+    const pay = Math.min(player.cash, debt.amount);
+    player.cash = roundHalf(player.cash - pay);
+    debt.amount = roundHalf(debt.amount - pay);
+    if (creditor && !creditor.bankrupt) creditor.cash = roundHalf(creditor.cash + pay);
+    addLog(`🧾 ${player.name} melunasi Kasbon Rp ${pay} Jt ke ${debt.toName}.`);
+    if (debt.amount <= 0) player.ious.shift();
+  }
+
+  // 3. Prioritas 2: Cicilan Kredit Proyek
+  const creditTiles = gameState.board.filter(t => t.ownerId === player.id && t.credit);
+  for (const t of creditTiles) {
+    const inst = t.credit.installmentAmount;
+    if (player.cash >= inst) {
+      player.cash = roundHalf(player.cash - inst);
+      t.credit.remaining--;
+      t.credit.totalPaid = roundHalf(t.credit.totalPaid + inst);
+      addLog(`🏦 ${player.name} bayar cicilan ${t.name} Rp ${inst} Jt (Sisa ${t.credit.remaining}x).`);
+      if (t.credit.remaining <= 0) {
+        t.credit = null;
+        addLog(`✅ Kredit ${t.name} milik ${player.name} LUNAS 100%!`);
+      }
+    } else if (player.kpi > 0) {
+      player.kpi--;
+      addLog(`⚠️ ${player.name} nunggak cicilan ${t.name}, membakar 1 Token KPI untuk penangguhan 1 putaran!`);
+    } else {
+      // Likuidasi otomatis: kembalikan total cicilan terbayar (tanpa DP)
+      const refund = roundHalf(t.credit.totalPaid - t.credit.dpPaid);
+      player.cash = roundHalf(player.cash + refund);
+      addLog(`💥 Gagal bayar cicilan! Aset ${t.name} disita Pak Boss M (refund cicilan Rp ${refund} Jt, DP hangus).`);
+      t.ownerId = null; t.phase = 0; t.bugs = 0; t.credit = null;
+    }
+  }
+
+  // Cek Kebangkrutan jika masih ada Utang Sewa tak terbayar
+  if (player.ious.length > 0) {
+    player.bankrupt = true;
+    addLog(`☠️ ${player.name} dinyatakan BANGKRUT (Resign dari GTP) karena gagal melunasi Kasbon saat Payroll!`);
+    gameState.board.forEach(t => {
+      if (t.ownerId === player.id) { t.ownerId = null; t.phase = 0; t.bugs = 0; t.credit = null; }
+    });
+    checkEndGame();
+    return;
+  }
+
+  // 4. Audit Pendingan Teknis
+  if (player.pendingan > 0) {
+    const auditRoll = Math.floor(Math.random() * 6) + 1;
+    if (auditRoll <= player.pendingan) {
+      player.pendingan--;
+      const upgraded = gameState.board.filter(t => t.ownerId === player.id && t.phase > 0);
+      if (upgraded.length > 0) {
+        const target = upgraded[0];
+        target.phase--;
+        target.bugs = Math.min(2, target.bugs + 1);
+        addLog(`🔥 SYSTEM CRASH! Dadu Audit (${auditRoll} ≤ ${player.pendingan + 1} Pendingan): ${target.name} turun 1 fase SDLC & kena 1 Bug!`);
+      } else {
+        addLog(`🔥 SYSTEM CRASH! Dadu Audit (${auditRoll}), beruntung ${player.name} belum punya aset ter-upgrade.`);
+      }
+    } else {
+      addLog(`🛡️ Audit Teknis lolos! Dadu (${auditRoll} > ${player.pendingan} Pendingan Teknis).`);
+    }
+  }
+
+  // 5. Performance Review (2d6 >= 8)
+  if (diceSum >= 8 && player.careerLevel < 4) {
+    player.careerLevel++;
+    addLog(`📈 Performance Review lolos (Dadu ${diceSum})! ${player.name} naik jabatan jadi ${CAREERS[player.careerLevel - 1].name}!`);
+  }
+}
+
+function advancePlayer(player, steps, diceSum, isDouble = false) {
+  const oldPos = player.pos;
+  const newPos = (oldPos + steps) % 40;
+
+  // Cek lewat Petak 20 (WFC) jika gaji sedang ditahan Meeting Mendadak
+  if (player.payrollHeld && ((oldPos < 20 && newPos >= 20) || (oldPos > newPos && newPos >= 20))) {
+    const career = CAREERS[player.careerLevel - 1];
+    const grossSalary = roundHalf(ROLES[player.role].baseSalary * career.mult);
+    player.cash = roundHalf(player.cash + grossSalary);
+    player.payrollHeld = false;
+    addLog(`☕ ${player.name} melewati WFC (Petak 20)! Gaji tertahan Rp ${grossSalary} Jt akhirnya cair!`);
+  }
+
+  player.pos = newPos;
+
+  // Cek lewat START
+  if (oldPos + steps >= 40) {
+    if (gameState.players.indexOf(player) === 0) {
+      gameState.currentMonth++;
+      if (gameState.noPoTurnsLeft > 0) gameState.noPoTurnsLeft--;
+      if (gameState.currentMonth > gameState.targetMonths) {
+        checkEndGame(true);
+        return;
+      }
+    }
+    triggerPayrollAndStartChecks(player, diceSum);
+    if (player.bankrupt || gameState.ended) return;
+  }
+
+  resolveLanding(player, diceSum, isDouble);
+}
+
+function resolveLanding(player, diceSum, isDouble) {
+  const tile = gameState.board[player.pos];
+  addLog(`🎲 ${player.name} mendarat di [${tile.id}] ${tile.name}.`);
+
+  if (tile.type === "gotoeval") {
+    sendToEvaluation(player);
+    gameState.turnPhase = "POST_LAND";
+    return;
+  }
+
+  if (tile.type === "wfc") {
+    if (player.pendingan > 0) {
+      player.pendingan--;
+      addLog(`☕ WFC / Cuti Bersama: ${player.name} menghapus 1 Pendingan Teknis gratis!`);
+    } else {
+      const bugged = gameState.board.find(t => t.ownerId === player.id && t.bugs > 0);
+      if (bugged) {
+        bugged.bugs--;
+        addLog(`☕ WFC / Cuti Bersama: 1 Bug di ${bugged.name} dibersihkan gratis!`);
+      }
+    }
+    gameState.turnPhase = "POST_LAND";
+    return;
+  }
+
+  if (tile.type === "tax") {
+    payBankOrDebt(player, tile.amount, tile.name);
+    gameState.turnPhase = "POST_LAND";
+    return;
+  }
+
+  if (tile.type === "audit") {
+    if (player.kpi > 0) {
+      player.kpi--;
+      addLog(`📋 Audit Efisiensi Pak Boss M: ${player.name} dipotong 1 Token KPI.`);
+    } else {
+      payBankOrDebt(player, 10, "Audit Efisiensi Pak Boss M");
+    }
+    gameState.turnPhase = "POST_LAND";
+    return;
+  }
+
+  if (tile.type === "memo" || tile.type === "ticket") {
+    drawEventCard(player, tile.type);
+    gameState.turnPhase = "POST_LAND";
+    return;
+  }
+
+  // Properti / Infra / Utilitas
+  if (tile.ownerId === player.id) {
+    if (player.role === "pm") {
+      player.cash = roundHalf(player.cash + 2);
+      addLog(`🤝 PM Passive (Client Negotiation): ${player.name} dapat bonus Rp 2 Jt di proyek sendiri!`);
+    }
+    gameState.turnPhase = "POST_LAND";
+  } else if (tile.ownerId && tile.ownerId !== player.id) {
+    const owner = getPlayer(tile.ownerId);
+    // QA Lead Bug Bounty
+    if (player.role === "qa" && tile.bugs > 0) {
+      tile.bugs--;
+      const bounty = Math.min(owner.cash, 3);
+      owner.cash = roundHalf(owner.cash - bounty);
+      player.cash = roundHalf(player.cash + bounty);
+      addLog(`🐞 QA Bug Bounty! ${player.name} bebas sewa, dapat Rp ${bounty} Jt dari ${owner.name}, dan 1 Bug hilang!`);
+    } else {
+      const rent = calculateTileRent(tile, diceSum);
+      if (rent > 0) {
+        if (player.cash >= rent) {
+          player.cash = roundHalf(player.cash - rent);
+          owner.cash = roundHalf(owner.cash + rent);
+          addLog(`💸 ${player.name} membayar sewa Rp ${rent} Jt kepada ${owner.name}.`);
+        } else {
+          const paid = player.cash;
+          const unpaid = roundHalf(rent - paid);
+          owner.cash = roundHalf(owner.cash + paid);
+          player.cash = 0;
+          player.ious.push({ toId: owner.id, toName: owner.name, amount: unpaid });
+          addLog(`🧾 Kas kurang! ${player.name} bayar Rp ${paid} Jt dan mencatat Kasbon (IOU) Rp ${unpaid} Jt ke ${owner.name}.`);
+        }
+      }
+    }
+    gameState.turnPhase = "POST_LAND";
+  } else {
+    gameState.turnPhase = "POST_LAND";
+  }
+}
+
+function payBankOrDebt(player, amount, reason) {
+  if (player.cash >= amount) {
+    player.cash = roundHalf(player.cash - amount);
+    addLog(`💳 ${player.name} membayar Rp ${amount} Jt (${reason}).`);
+  } else {
+    addLog(`⚠️ Kas ${player.name} tidak cukup untuk ${reason} (Rp ${amount} Jt), sisa kas disita!`);
+    player.cash = 0;
+  }
+}
+
+function drawEventCard(player, deckType) {
+  const deck = deckType === "memo" ? MEMO_CARDS : TICKET_CARDS;
+  const card = deck[Math.floor(Math.random() * deck.length)];
+  addLog(`🃏 [${deckType === "memo" ? "MEMO BOSS M" : "TICKET"}] ${card.title}: ${card.text}`);
+
+  switch (card.id) {
+    case "kpi_up": addKpi(player, 1); break;
+    case "reimburse": player.cash = roundHalf(player.cash + 5); break;
+    case "sp1": sendToEvaluation(player); break;
+    case "req_change":
+      if (player.role !== "ba") player.pendingan = Math.min(3, player.pendingan + 1);
+      else addLog(`🛡️ BA Passive (Scope Control): Kebal Request Perubahan Mendadak!`);
+      break;
+    case "no_po": gameState.noPoTurnsLeft = 2; break;
+    case "backing": player.backingCards++; break;
+    case "goto_start":
+      player.pos = 0;
+      triggerPayrollAndStartChecks(player, 8);
+      break;
+    case "meeting": gameState.meetingActive = true; break;
+    case "promo":
+      if (player.careerLevel < 4) player.careerLevel++;
+      else player.cash = roundHalf(player.cash + 8);
+      break;
+    case "demo":
+      if (player.careerLevel > 1 && player.careerLevel < 4) player.careerLevel--;
+      break;
+    case "thr": player.cash = roundHalf(player.cash + 10); break;
+    case "grant": {
+      const upgTile = gameState.board.find(t => t.ownerId === player.id && t.type === "prop" && t.phase < 3);
+      if (upgTile) upgTile.phase++;
+      break;
+    }
+    case "bug_high": {
+      const myProps = gameState.board.filter(t => t.ownerId === player.id && t.type === "prop").sort((a, b) => b.price - a.price);
+      if (myProps[0]) myProps[0].bugs = Math.min(2, myProps[0].bugs + 1);
+      break;
+    }
+    case "hotfix": {
+      const bugged = gameState.board.find(t => t.ownerId === player.id && t.bugs > 0);
+      if (bugged) bugged.bugs--;
+      else if (player.pendingan > 0) player.pendingan--;
+      break;
+    }
+    case "urgent":
+      if (player.role !== "support") payBankOrDebt(player, 4, "Komplain Klien VIP");
+      else addLog(`🛡️ Support Engineer kebal denda Komplain Klien VIP!`);
+      break;
+    case "deadline":
+      player.pendingan = Math.min(3, player.pendingan + 1);
+      player.cash = roundHalf(player.cash + 4);
+      break;
+    case "escalate": {
+      const enemyProp = gameState.board.find(t => t.ownerId && t.ownerId !== player.id && t.type === "prop");
+      if (enemyProp) enemyProp.bugs = Math.min(2, enemyProp.bugs + 1);
+      break;
+    }
+    case "ddos": {
+      const count = gameState.board.filter(t => t.ownerId === player.id).length;
+      if (count > 0) payBankOrDebt(player, roundHalf(count * 1.5), "Cloud Auto-Scaling DDoS");
+      break;
+    }
+    case "pentest":
+      if (player.cash >= 3) payBankOrDebt(player, 3, "Patching Pentest");
+      else {
+        const p = gameState.board.find(t => t.ownerId === player.id && t.type === "prop");
+        if (p) p.bugs = Math.min(2, p.bugs + 1);
+      }
+      break;
+    case "zerobug":
+      player.cash = roundHalf(player.cash + 5);
+      addKpi(player, 1);
+      break;
+    case "refactor_all":
+      player.pendingan = Math.max(0, player.pendingan - 2);
+      break;
+    case "warroom":
+      gameState.players.forEach(other => {
+        if (other.id !== player.id && !other.bankrupt && other.cash >= 2) {
+          other.cash = roundHalf(other.cash - 2);
+          player.cash = roundHalf(player.cash + 2);
+        }
+      });
+      break;
+    case "rollback": {
+      const upg = gameState.board.find(t => t.ownerId === player.id && t.phase > 0);
+      if (upg) upg.phase--;
+      break;
+    }
+  }
+}
+
+/* ============================================================================
+   4. PLAYER ACTIONS DISPATCHER
+   ============================================================================ */
+function processGameAction(playerId, action, payload) {
+  if (!isHost || gameState.ended) return;
+  const p = activePlayer();
+
+  // Approval Over Kredit oleh pemilik aset (bukan pemain aktif)
+  if (action === "RESPOND_OVER_CREDIT" && gameState.pendingOverCredit) {
+    const req = gameState.pendingOverCredit;
+    if (playerId !== req.sellerId) return;
+    const buyer = getPlayer(req.buyerId);
+    const seller = getPlayer(req.sellerId);
+    const tile = gameState.board[req.tileId];
+    if (payload.approve && buyer.cash >= req.offerAmount) {
+      buyer.cash = roundHalf(buyer.cash - req.offerAmount);
+      seller.cash = roundHalf(seller.cash + req.offerAmount);
+      tile.ownerId = buyer.id;
+      addLog(`✅ ${seller.name} MENYETUJUI Over Kredit ${tile.name} ke ${buyer.name} seharga Rp ${req.offerAmount} Jt!`);
+    } else {
+      addLog(`❌ ${seller.name} MENOLAK pengajuan Over Kredit ${tile.name}.`);
+    }
+    gameState.pendingOverCredit = null;
+    gameState.turnPhase = "POST_LAND";
+    broadcastState();
+    return;
+  }
+
+  if (p.id !== playerId) return;
+
+  if (action === "ROLL_DICE" && gameState.turnPhase === "PRE_ROLL") {
+    const d1 = Math.floor(Math.random() * 6) + 1;
+    const d2 = Math.floor(Math.random() * 6) + 1;
+    const sum = d1 + d2;
+    const isDouble = d1 === d2;
+    gameState.lastDice = [d1, d2];
+
+    // Sedang di Ruang Evaluasi / SP1
+    if (p.inEval) {
+      p.evalTries++;
+      if (isDouble) {
+        p.inEval = false;
+        addLog(`🎲 ${p.name} lempar DOUBLE (${d1}+${d2}) dan bebas dari Ruang Evaluasi!`);
+        advancePlayer(p, sum, sum, false);
+      } else if (p.evalTries >= 3) {
+        p.inEval = false;
+        payBankOrDebt(p, 2, "Denda Evaluasi Lemparan ke-3");
+        addLog(`🔓 ${p.name} selesai menjalani 3 giliran Evaluasi, bayar Rp 2 Jt dan jalan ${sum} langkah.`);
+        advancePlayer(p, sum, sum, false);
+      } else {
+        addLog(`🔒 ${p.name} gagal Double (${d1}+${d2}) di Ruang Evaluasi (Percobaan ${p.evalTries}/3).`);
+        gameState.turnPhase = "POST_LAND";
+      }
+      broadcastState();
+      return;
+    }
+
+    if (isDouble) {
+      gameState.doublesCount++;
+      if (gameState.doublesCount >= 3) {
+        addLog(`🚨 ${p.name} melempar DOUBLE 3x berturut-turut!`);
+        sendToEvaluation(p);
+        gameState.turnPhase = "POST_LAND";
+        broadcastState();
+        return;
+      }
+      if (p.careerLevel < 4) {
+        p.careerLevel++;
+        addLog(`🎲 DOUBLE (${d1}+${d2})! ${p.name} langsung promosi menjadi ${CAREERS[p.careerLevel - 1].name}!`);
+      }
+    } else {
+      gameState.doublesCount = 0;
+    }
+
+    advancePlayer(p, sum, sum, isDouble);
+  }
+
+  else if (action === "PAY_EVAL_BAIL" && p.inEval && p.cash >= 5) {
+    p.cash = roundHalf(p.cash - 5);
+    p.inEval = false;
+    addLog(`💸 ${p.name} menebus keluar cepat dari Ruang Evaluasi sebesar Rp 5 Jt.`);
+  }
+
+  else if (action === "USE_BACKING_CARD" && p.inEval && p.backingCards > 0) {
+    p.backingCards--;
+    p.inEval = false;
+    addLog(`🃏 ${p.name} menggunakan kartu Backing Orang Dalam dan langsung bebas dari SP1!`);
+  }
+
+  else if (action === "BUY_CASH" && gameState.turnPhase === "POST_LAND") {
+    const tile = gameState.board[p.pos];
+    if (!tile.ownerId && tile.price && p.ious.length === 0) {
+      const finalPrice = p.role === "ba" ? roundHalf(tile.price * 0.85) : tile.price;
+      if (p.cash >= finalPrice) {
+        p.cash = roundHalf(p.cash - finalPrice);
+        tile.ownerId = p.id;
+        addLog(`🏢 ${p.name} membeli tunai ${tile.name} seharga Rp ${finalPrice} Jt${p.role === "ba" ? " (Cashback BA 15%)" : ""}!`);
+      }
+    }
+  }
+
+  else if (action === "BUY_CREDIT" && gameState.turnPhase === "POST_LAND") {
+    const tile = gameState.board[p.pos];
+    if (!tile.ownerId && tile.price && p.ious.length === 0) {
+      const dp = roundHalf(tile.price * 0.30);
+      const inst = roundHalf(tile.price * 0.15);
+      if (p.cash >= dp) {
+        p.cash = roundHalf(p.cash - dp);
+        tile.ownerId = p.id;
+        tile.credit = { remaining: 6, installmentAmount: inst, dpPaid: dp, totalPaid: dp };
+        addLog(`🏦 ${p.name} mengambil Kredit ${tile.name} (DP Rp ${dp} Jt + 6x Rp ${inst} Jt/bulan).`);
+      }
+    }
+  }
+
+  else if (action === "HOSTILE_TAKEOVER" && gameState.turnPhase === "POST_LAND") {
+    const tile = gameState.board[p.pos];
+    if (tile.ownerId && tile.ownerId !== p.id && tile.phase < 3 && tile.bugs === 0 && p.ious.length === 0) {
+      const takeoverCost = roundHalf(tile.price * 1.5);
+      if (p.cash >= takeoverCost) {
+        const oldOwner = getPlayer(tile.ownerId);
+        p.cash = roundHalf(p.cash - takeoverCost);
+        if (tile.credit) {
+          const remainingBank = roundHalf(tile.credit.remaining * tile.credit.installmentAmount);
+          const sellerCut = Math.max(0, roundHalf(takeoverCost - remainingBank));
+          if (oldOwner) oldOwner.cash = roundHalf(oldOwner.cash + sellerCut);
+          tile.credit = null;
+        } else {
+          if (oldOwner) oldOwner.cash = roundHalf(oldOwner.cash + takeoverCost);
+        }
+        tile.ownerId = p.id;
+        addLog(`⚔️ HOSTILE TAKEOVER! ${p.name} membeli paksa ${tile.name} seharga Rp ${takeoverCost} Jt!`);
+      }
+    }
+  }
+
+  else if (action === "REQUEST_OVER_CREDIT" && gameState.turnPhase === "POST_LAND") {
+    const tile = gameState.board[p.pos];
+    if (tile.ownerId && tile.ownerId !== p.id && tile.credit && p.ious.length === 0) {
+      const offer = tile.credit.totalPaid;
+      if (p.cash >= offer) {
+        gameState.pendingOverCredit = { buyerId: p.id, sellerId: tile.ownerId, tileId: tile.id, offerAmount: offer };
+        gameState.turnPhase = "AWAIT_APPROVAL";
+        addLog(`📩 ${p.name} mengajukan Over Kredit ${tile.name} (Rp ${offer} Jt) — menunggu approval ${getPlayer(tile.ownerId).name}.`);
+      }
+    }
+  }
+
+  else if (action === "UPGRADE_TILE") {
+    const tile = gameState.board[payload.tileId];
+    if (!tile || tile.ownerId !== p.id || tile.type !== "prop" || tile.bugs > 0 || p.ious.length > 0) return;
+    if (tile.phase >= 3) return;
+    if (tile.credit && tile.phase >= 1) return; // Kredit maks SIT
+    if (gameState.noPoTurnsLeft > 0 && tile.phase >= 1) return; // Kartu Belum Nerima PO
+
+    const canUpgradeWithoutSet = (p.role === "fullstack" && tile.phase < 2);
+    if (!canUpgradeWithoutSet && !hasFullColorSet(p.id, tile.group)) return;
+
+    let cost = p.role === "techlead" ? roundHalf(tile.upg * 0.8) : tile.upg;
+    if (payload.useShortcut && p.pendingan < 3) {
+      cost = Math.max(1, roundHalf(cost - 3));
+      p.pendingan++;
+    }
+    if (p.cash >= cost) {
+      p.cash = roundHalf(p.cash - cost);
+      tile.phase++;
+      const phaseNames = ["Dev", "SIT", "UAT", "Production"];
+      addLog(`🚀 ${p.name} upgrade ${tile.name} ke fase ${phaseNames[tile.phase]} (Biaya Rp ${cost} Jt).`);
+    }
+  }
+
+  else if (action === "HOTFIX_TILE") {
+    const tile = gameState.board[payload.tileId];
+    if (!tile || tile.ownerId !== p.id || tile.bugs <= 0) return;
+    const cost = p.role === "support" ? 1.5 : 3;
+    if (p.cash >= cost) {
+      p.cash = roundHalf(p.cash - cost);
+      tile.bugs--;
+      addLog(`🔧 Remote Hotfix: ${p.name} membersihkan 1 Bug di ${tile.name} (Rp ${cost} Jt).`);
+    }
+  }
+
+  else if (action === "REFACTOR_SELF") {
+    if (p.pendingan > 0 && p.cash >= 5) {
+      p.cash = roundHalf(p.cash - 5);
+      p.pendingan--;
+      addLog(`🧹 Refactoring: ${p.name} menghapus 1 Pendingan Teknis (Rp 5 Jt).`);
+    }
+  }
+
+  else if (action === "USE_SKILL") {
+    if (p.careerLevel === 1 || p.skillCooldown > 0) return;
+    p.skillCooldown = 2;
+    if (p.role === "pm") {
+      p.cash = roundHalf(p.cash + 5);
+      addLog(`⚡ PM Skill (Budget Reallocation): ${p.name} menarik tunjangan Rp 5 Jt dari Pak Boss M!`);
+    } else if (p.role === "techlead") {
+      if (p.pendingan > 0) p.pendingan--;
+      else {
+        const b = gameState.board.find(t => t.ownerId === p.id && t.bugs > 0);
+        if (b) b.bugs--;
+      }
+      addLog(`⚡ Tech Lead Skill (Tech Refactor): ${p.name} menghapus 1 Bug/Pendingan Teknis gratis!`);
+    } else if (p.role === "qa" || p.role === "support") {
+      const target = gameState.board.find(t => t.ownerId && t.ownerId !== p.id && t.type === "prop" && t.bugs < 2);
+      if (target) {
+        target.bugs++;
+        addLog(`⚡ ${ROLES[p.role].name} Skill: Menempelkan 1 Bug ke ${target.name} milik ${getPlayer(target.ownerId).name}!`);
+      }
+    } else if (p.role === "fullstack") {
+      p.pendingan = Math.min(3, p.pendingan + 1);
+      addLog(`⚡ Full Stack Skill (Overtime Crunch): Mendapat +1 langkah ekstra (+1 Pendingan Teknis)!`);
+      advancePlayer(p, 3, 3, false);
+    } else if (p.role === "ba") {
+      p.cash = roundHalf(p.cash + 3);
+      addLog(`⚡ BA Skill (Requirement Freeze): Klaim kompensasi perubahan scope Rp 3 Jt!`);
+    }
+  }
+
+  else if (action === "END_TURN" && gameState.turnPhase === "POST_LAND") {
+    if (gameState.doublesCount > 0 && !p.inEval) {
+      gameState.turnPhase = "PRE_ROLL";
+      addLog(`🎲 ${p.name} mendapat giliran lempar ulang karena dadu Double!`);
+    } else {
+      gameState.doublesCount = 0;
+      gameState.turnPhase = "PRE_ROLL";
+      let nextIdx = (gameState.turnIndex + 1) % gameState.players.length;
+      while (gameState.players[nextIdx].bankrupt) {
+        nextIdx = (nextIdx + 1) % gameState.players.length;
+      }
+      gameState.turnIndex = nextIdx;
+    }
+  }
+
+  broadcastState();
+}
+
+function checkEndGame(timeUp = false) {
+  const alive = gameState.players.filter(p => !p.bankrupt);
+  // Cek 3 Set Warna Penuh (Instant Win)
+  let instantWinner = null;
+  const colorGroups = ["brown", "lightblue", "pink", "orange", "red", "yellow", "green", "darkblue"];
+  for (const p of alive) {
+    const sets = colorGroups.filter(g => hasFullColorSet(p.id, g) && gameState.board.filter(t => t.group === g).every(t => t.phase >= 1 && t.bugs === 0));
+    if (sets.length >= 3) instantWinner = p;
+  }
+
+  if (alive.length <= 1 || timeUp || instantWinner) {
+    gameState.ended = true;
+    const rankings = gameState.players.map(p => {
+      if (p.bankrupt) return { name: p.name, netWorth: -999, detail: "Bangkrut / Resign" };
+      let assetVal = 0, bugCount = 0;
+      gameState.board.filter(t => t.ownerId === p.id).forEach(t => {
+        bugCount += t.bugs;
+        if (t.credit) assetVal += t.credit.totalPaid;
+        else assetVal += t.price + (t.type === "prop" ? t.phase * t.upg : 0);
+      });
+      const iouTotal = p.ious.reduce((acc, d) => acc + d.amount, 0);
+      const bugPenalty = bugCount * (p.role === "support" ? 1.5 : 3);
+      const pendingPenalty = p.pendingan * 5;
+      const careerBonus = p.careerLevel === 4 ? 15 : (p.careerLevel === 3 ? 5 : 0);
+      const netWorth = roundHalf(p.cash + assetVal + careerBonus - iouTotal - bugPenalty - pendingPenalty);
+      return { name: p.name, netWorth, detail: `Kas Rp ${p.cash} Jt + Aset Rp ${assetVal} Jt + Bonus Karier Rp ${careerBonus} Jt - Penalti Rp ${iouTotal + bugPenalty + pendingPenalty} Jt` };
+    }).sort((a, b) => b.netWorth - a.netWorth);
+
+    const winnerName = instantWinner ? `${instantWinner.name} (Monopoli 3 Set Warna!)` : rankings[0].name;
+    addLog(`🏆 PERMAINAN SELESAI! Pemenang: ${winnerName}!`);
+    openModal("🏆 Hasil Audit Akhir Tahun Fiskal GTP", `
+      <p style="margin-bottom:10px;"><strong>Pemenang Utama: ${winnerName}</strong></p>
+      ${rankings.map((r, idx) => `<div style="padding:6px;background:#0f172a;border-radius:6px;margin-bottom:6px;">
+        <strong>#${idx + 1} ${r.name} — Kekayaan Bersih: Rp ${r.netWorth} Jt</strong><br/>
+        <span style="font-size:0.75rem;color:#94a3b8;">${r.detail}</span>
+      </div>`).join("")}
+    `, []);
+  }
+}
+
+/* ============================================================================
+   5. UI RENDERING (BOARD, CONTROLS, MODAL)
+   ============================================================================ */
+function getBoardCoords(index) {
+  if (index <= 10) return { row: 11, col: 11 - index };
+  if (index <= 20) return { row: 11 - (index - 10), col: 1 };
+  if (index <= 30) return { row: 1, col: 1 + (index - 20) };
+  return { row: 1 + (index - 30), col: 11 };
+}
+
+function renderGame() {
+  document.getElementById("lobbyView").style.display = "none";
+  document.getElementById("gameView").style.display = "block";
+
+  document.getElementById("monthBadge").textContent = `Bulan ${gameState.currentMonth} / ${gameState.targetMonths === 999 ? "∞" : gameState.targetMonths}`;
+  const globalBadge = document.getElementById("globalEffectBadge");
+  if (gameState.noPoTurnsLeft > 0) {
+    globalBadge.style.display = "inline-block";
+    globalBadge.textContent = `🚫 Belum Nerima PO (${gameState.noPoTurnsLeft} putaran)`;
+  } else if (gameState.meetingActive) {
+    globalBadge.style.display = "inline-block";
+    globalBadge.textContent = `⏸️ Meeting Boss M (Payroll ditahan s/d Petak 20)`;
+  } else {
+    globalBadge.style.display = "none";
+  }
+
+  // Render Logs
+  document.getElementById("gameLogs").innerHTML = gameState.logs.map(l => `<div>${l}</div>`).join("");
+
+  // Render 40 Tiles
+  const boardEl = document.getElementById("boardGrid");
+  boardEl.querySelectorAll(".tile").forEach(el => el.remove());
+  const phaseShort = ["DEV", "SIT", "UAT", "PROD"];
+
+  gameState.board.forEach(tile => {
+    const { row, col } = getBoardCoords(tile.id);
+    const el = document.createElement("div");
+    el.className = "tile";
+    el.style.gridRow = row;
+    el.style.gridColumn = col;
+    el.onclick = () => inspectTile(tile.id);
+
+    const owner = tile.ownerId ? getPlayer(tile.ownerId) : null;
+    if (owner) el.style.borderColor = ROLES[owner.role].color;
+
+    const colorBar = tile.group ? `<div class="tile-color" style="background:${GROUP_COLORS[tile.group]}"></div>` : "";
+    const statusStr = owner
+      ? `<span style="color:${ROLES[owner.role].color}">${tile.type === "prop" ? phaseShort[tile.phase] : "OWN"}</span>`
+      : (tile.price ? `Rp ${tile.price}J` : "");
+    const bugStr = tile.bugs > 0 ? `🐞${tile.bugs}` : (tile.credit ? `💳${tile.credit.remaining}` : "");
+
+    const pawnsHere = gameState.players.filter(p => !p.bankrupt && p.pos === tile.id)
+      .map(p => `<div class="pawn" style="background:${ROLES[p.role].color}" title="${p.name}"></div>`).join("");
+
+    el.innerHTML = `
+      <div>${colorBar}<div class="tile-name">${tile.id}. ${tile.name}</div></div>
+      <div>
+        <div class="tile-meta"><span>${statusStr}</span><span>${bugStr}</span></div>
+        <div class="pawns">${pawnsHere}</div>
+      </div>
+    `;
+    boardEl.appendChild(el);
+  });
+
+  // Render Turn Controls
+  const curr = activePlayer();
+  const isMyTurn = curr.id === myPeerId && !gameState.ended;
+  document.getElementById("turnTitle").textContent = `Giliran: ${curr.name}`;
+  document.getElementById("diceResultBadge").textContent = `🎲 ${gameState.lastDice[0]} + ${gameState.lastDice[1]}`;
+
+  const approvalBanner = document.getElementById("approvalBanner");
+  if (gameState.pendingOverCredit && gameState.pendingOverCredit.sellerId === myPeerId) {
+    const req = gameState.pendingOverCredit;
+    approvalBanner.style.display = "block";
+    document.getElementById("approvalText").textContent = `${getPlayer(req.buyerId).name} mengajukan Over Kredit untuk ${gameState.board[req.tileId].name} sebesar Rp ${req.offerAmount} Jt. Setujui?`;
+  } else {
+    approvalBanner.style.display = "none";
+  }
+
+  const actionsEl = document.getElementById("actionButtons");
+  actionsEl.innerHTML = "";
+  if (isMyTurn) {
+    const tile = gameState.board[curr.pos];
+    if (gameState.turnPhase === "PRE_ROLL") {
+      actionsEl.innerHTML += `<button class="btn-success" onclick="sendAction('ROLL_DICE')">🎲 Lempar Dadu</button>`;
+      if (curr.inEval && curr.cash >= 5) {
+        actionsEl.innerHTML += `<button class="btn-warning" onclick="sendAction('PAY_EVAL_BAIL')">Tebus SP1 (Rp 5 Jt)</button>`;
+      }
+    } else if (gameState.turnPhase === "POST_LAND") {
+      if (!tile.ownerId && tile.price && curr.ious.length === 0) {
+        const cashPrice = curr.role === "ba" ? roundHalf(tile.price * 0.85) : tile.price;
+        const dpPrice = roundHalf(tile.price * 0.30);
+        if (curr.cash >= cashPrice) {
+          actionsEl.innerHTML += `<button class="btn-success" onclick="sendAction('BUY_CASH')">Beli Tunai (Rp ${cashPrice} Jt)</button>`;
+        }
+        if (curr.cash >= dpPrice) {
+          actionsEl.innerHTML += `<button class="btn-warning" onclick="sendAction('BUY_CREDIT')">Kredit (DP Rp ${dpPrice} Jt)</button>`;
+        }
+      } else if (tile.ownerId && tile.ownerId !== curr.id && curr.ious.length === 0) {
+        const takeover = roundHalf(tile.price * 1.5);
+        if (tile.phase < 3 && tile.bugs === 0 && curr.cash >= takeover) {
+          actionsEl.innerHTML += `<button class="btn-danger" onclick="sendAction('HOSTILE_TAKEOVER')">Beli Paksa (Rp ${takeover} Jt)</button>`;
+        }
+        if (tile.credit && curr.cash >= tile.credit.totalPaid) {
+          actionsEl.innerHTML += `<button class="btn-warning" onclick="sendAction('REQUEST_OVER_CREDIT')">Ajukan Over Kredit (Rp ${tile.credit.totalPaid} Jt)</button>`;
+        }
+      }
+      actionsEl.innerHTML += `<button class="btn-secondary" onclick="sendAction('END_TURN')">Selesai Giliran ➔</button>`;
+    }
+  } else {
+    document.getElementById("turnHint").textContent = `Menunggu ${curr.name} mengambil keputusan...`;
+  }
+
+  // Render Local Player Status
+  const me = getPlayer(myPeerId);
+  if (me) {
+    document.getElementById("myNameRole").textContent = `${me.name} (${ROLES[me.role].name})`;
+    document.getElementById("myCareerBadge").textContent = CAREERS[me.careerLevel - 1].name;
+    document.getElementById("myCash").textContent = `Rp ${me.cash} Jt`;
+    document.getElementById("myKpi").textContent = `${me.kpi} / 2`;
+    document.getElementById("myPendingan").textContent = `${me.pendingan} / 3`;
+    document.getElementById("myCooldown").textContent = me.careerLevel === 1 ? "Terkunci (Freelance)" : (me.skillCooldown === 0 ? "READY" : `${me.skillCooldown}x START`);
+    document.getElementById("btnUseSkill").disabled = !isMyTurn || me.careerLevel === 1 || me.skillCooldown > 0;
+    document.getElementById("btnRefactor").disabled = !isMyTurn || me.pendingan === 0 || me.cash < 5;
+    document.getElementById("btnUseBacking").style.display = (isMyTurn && me.inEval && me.backingCards > 0) ? "inline-block" : "none";
+
+    const debtBox = document.getElementById("myDebtsBox");
+    debtBox.textContent = me.ious.length > 0
+      ? "⚠️ Kasbon Aktif: " + me.ious.map(d => `Rp ${d.amount} Jt ke ${d.toName}`).join(", ")
+      : "";
+  }
+
+  // Render Players List
+  document.getElementById("playersList").innerHTML = gameState.players.map((p, idx) => `
+    <div class="player-pill ${idx === gameState.turnIndex ? "active" : ""}" style="border-left-color:${ROLES[p.role].color}">
+      <div>
+        <strong>${p.name}</strong> ${p.bankrupt ? "(BANGKRUT)" : ""}
+        <div style="font-size:0.75rem;color:var(--muted);">${ROLES[p.role].name} • ${CAREERS[p.careerLevel - 1].name}</div>
+      </div>
+      <div style="text-align:right;font-size:0.8rem;">
+        <strong style="color:var(--success);">Rp ${p.cash} Jt</strong><br/>
+        <span style="color:var(--muted);">KPI: ${p.kpi} | Pend: ${p.pendingan}</span>
+      </div>
+    </div>
+  `).join("");
+}
+
+function inspectTile(tileId) {
+  const tile = gameState.board[tileId];
+  const me = getPlayer(myPeerId);
+  const owner = tile.ownerId ? getPlayer(tile.ownerId) : null;
+  const phaseNames = ["Development", "SIT (Lv 1)", "UAT (Lv 2)", "Production (Maks)"];
+
+  let body = `<p><strong>Pemilik:</strong> ${owner ? owner.name : "Tersedia (Milik Pak Boss M)"}</p>`;
+  if (tile.price) body += `<p><strong>Harga Dasar:</strong> Rp ${tile.price} Jt</p>`;
+  if (tile.type === "prop") {
+    body += `<p><strong>Fase SDLC:</strong> ${phaseNames[tile.phase]} | <strong>Bug Aktif:</strong> ${tile.bugs}</p>`;
+    body += `<p><strong>Tarif Sewa:</strong> Dev Rp ${tile.rent[0]}J | SIT Rp ${tile.rent[1]}J | UAT Rp ${tile.rent[2]}J | Prod Rp ${tile.rent[3]}J</p>`;
+  }
+  if (tile.credit) {
+    body += `<p style="color:#fbbf24;"><strong>Status Kredit:</strong> Sisa ${tile.credit.remaining}x cicilan @ Rp ${tile.credit.installmentAmount} Jt (Sudah dibayar: Rp ${tile.credit.totalPaid} Jt)</p>`;
+  }
+
+  const btns = [];
+  if (me && owner && owner.id === me.id && activePlayer().id === me.id) {
+    if (tile.bugs > 0) {
+      const hfCost = me.role === "support" ? 1.5 : 3;
+      btns.push(`<button class="btn-success" onclick="sendAction('HOTFIX_TILE',{tileId:${tile.id}});closeModal()">Remote Hotfix (Rp ${hfCost} Jt)</button>`);
+    }
+    if (tile.type === "prop" && tile.phase < 3 && tile.bugs === 0) {
+      const upgCost = me.role === "techlead" ? roundHalf(tile.upg * 0.8) : tile.upg;
+      const shortcutCost = Math.max(1, roundHalf(upgCost - 3));
+      btns.push(`<button class="btn-warning" onclick="sendAction('UPGRADE_TILE',{tileId:${tile.id},useShortcut:false});closeModal()">Upgrade Normal (Rp ${upgCost} Jt)</button>`);
+      if (me.pendingan < 3) {
+        btns.push(`<button class="btn-danger" onclick="sendAction('UPGRADE_TILE',{tileId:${tile.id},useShortcut:true});closeModal()">Shortcut Upgrade (Rp ${shortcutCost} Jt + 1 Pendingan)</button>`);
+      }
+    }
+  }
+  openModal(`[${tile.id}] ${tile.name}`, body, btns);
+}
+
+function triggerActiveSkill() {
+  sendAction("USE_SKILL");
+}
+
+function openModal(title, htmlBody, actionButtonsHtml) {
+  document.getElementById("modalTitle").textContent = title;
+  document.getElementById("modalBody").innerHTML = htmlBody;
+  document.getElementById("modalActions").innerHTML = actionButtonsHtml.join("") + `<button class="btn-secondary" onclick="closeModal()">Tutup</button>`;
+  document.getElementById("modalBackdrop").classList.add("open");
+}
+
+function closeModal() {
+  document.getElementById("modalBackdrop").classList.remove("open");
+}
+</script>
+</body>
+</html>
